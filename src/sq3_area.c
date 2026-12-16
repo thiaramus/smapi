@@ -348,12 +348,18 @@ sword _XPENTRY SqliteSetHighWater(MSGA * mh, dword hwm)
         return -1;
     }
 
-    sb                 = Sqd(mh);
-    uid                = (hwm == 0) ? 0 : SqliteMsgnToUid(mh, hwm);
+    sb  = Sqd(mh);
+    uid = (hwm == 0) ? 0 : SqliteMsgnToUid(mh, hwm);
+
+    if(sq3_begin_write_txn(mh, &did_txn) != 0)
+    {
+        return -1;
+    }
+
     mh->high_water     = uid;
     sb->highwater_mark = uid;
 
-    if(sq3_begin_write_txn(mh, &did_txn) != 0 || sq3_end_write_txn(sb, did_txn) != 0)
+    if(sq3_end_write_txn(sb, did_txn) != 0)
     {
         return -1;
     }

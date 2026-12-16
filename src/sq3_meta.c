@@ -203,6 +203,12 @@ int sq3_begin_write_txn(MSGA * mh, int * did_txn)
         return -1;
     }
 
+    if(sq3_refresh_active_uids(mh, 0) != 0)
+    {
+        sq3_rollback(sb);
+        return -1;
+    }
+
     *did_txn = 1;
     return 0;
 }

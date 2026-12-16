@@ -307,12 +307,6 @@ sword _XPENTRY SqliteWriteMsg(MSGH * msgh,
         return -1;
     }
 
-    if(did_txn && is_insert && sq3_refresh_active_uids(mh, 0) != 0)
-    {
-        sq3_rollback(sb);
-        return -1;
-    }
-
     if(is_insert)
     {
         msgh->uid        = (sb->max_msg_num < sb->base_msg_num) ? sb->base_msg_num : (sb->max_msg_num + 1);
@@ -381,6 +375,13 @@ sword _XPENTRY SqliteKillMsg(MSGA * mh, dword msgnum)
 
     if(sq3_begin_write_txn(mh, &did_txn) != 0)
     {
+        return -1;
+    }
+
+    if(msgnum > mh->num_msg)
+    {
+        if(did_txn) sq3_rollback(sb);
+        msgapierr = MERR_NOENT;
         return -1;
     }
 
