@@ -18,6 +18,8 @@
 
 #include "sq3_int.h"
 
+#ifdef HAS_SQLITE
+
 typedef struct
 {
     const char * prefix;
@@ -415,3 +417,7 @@ int sq3_decode_subf(struct _msgh * msgh)
     msgh->lclen = lclen;
     return 0;
 }
+
+#else
+extern int sq3_subf_sqlite_disabled(void);
+#endif /* HAS_SQLITE */

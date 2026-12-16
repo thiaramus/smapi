@@ -14,6 +14,8 @@
 
 #include "sq3_int.h"
 
+#ifdef HAS_SQLITE
+
 static void sq3_bind_opt_blob(sqlite3_stmt * stmt, int col, const byte * data, dword len)
 {
     if(data && len > 0)
@@ -434,3 +436,7 @@ sword _XPENTRY SqliteKillMsg(MSGA * mh, dword msgnum)
     msgapierr = MERR_NONE;
     return 0;
 }
+
+#else
+extern int sq3_write_sqlite_disabled(void);
+#endif /* HAS_SQLITE */

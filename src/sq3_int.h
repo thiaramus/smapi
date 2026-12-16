@@ -7,6 +7,7 @@
 #ifndef __SQ3_INT_H__
 #define __SQ3_INT_H__
 
+#ifdef HAS_SQLITE
 #include <sqlite3.h>
 
 #include <huskylib/compiler.h>
@@ -82,5 +83,7 @@ void sq3_msgh_to_xmsg(struct _msgh * msgh, XMSG * msg);
 int sq3_ctrl_to_subf(struct _msgh * msgh, dword clen, const byte * ctxt);
 byte * sq3_delim_text(struct _msgh * msgh, const byte * text, dword textlen, dword * out_len);
 int sq3_decode_subf(struct _msgh * msgh);
+
+#endif /* HAS_SQLITE */
 
 #endif /* __SQ3_INT_H__ */

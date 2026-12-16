@@ -14,6 +14,8 @@
 
 #include "sq3_int.h"
 
+#ifdef HAS_SQLITE
+
 int _XPENTRY Sqlite_GetHdr(HAREA mh, dword msgnum, JAMHDR * hdr)
 {
     static const char * sql =
@@ -289,3 +291,7 @@ int _XPENTRY Sqlite_WriteLastread(HAREA mh, const JAMLREAD * lread)
 
     return 0;
 }
+
+#else
+extern int sq3_link_sqlite_disabled(void);
+#endif /* HAS_SQLITE */

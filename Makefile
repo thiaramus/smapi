@@ -27,8 +27,15 @@ smapi_TARGET_DST = $(LIBDIR_DST)$(smapi_TARGET)
 
 smapi_CDEFS := $(CDEFS) -I$(smapi_ROOTDIR)$(smapi_H_DIR) -I$(huskylib_ROOTDIR)
 
+USE_SQLITE ?= 1
+
 smapi_LIBS := $(huskylib_TARGET_BLD)
-smapi_SYSLIBS := -lsqlite3
+ifeq ($(USE_SQLITE),1)
+    smapi_CDEFS   += -DHAS_SQLITE
+    smapi_SYSLIBS := -lsqlite3
+else
+    smapi_SYSLIBS :=
+endif
 
 .PHONY: smapi_build smapi_install smapi_install-dynlib smapi_uninstall \
 	smapi_clean smapi_distclean smapi_depend smapi_rm_OBJS smapi_rm_BLD \

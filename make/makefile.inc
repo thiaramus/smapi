@@ -36,11 +36,14 @@ HEADERS = $(H)api_jam.h $(H)api_jamp.h $(H)api_sdm.h $(H)api_sdmp.h \
 OBJS1	= $(O)api_jam$(_OBJ) $(O)api_sdm$(_OBJ) $(O)msgapi$(_OBJ) $(O)sq_area$(_OBJ)
 OBJS2	= $(O)sq_hash$(_OBJ) $(O)sq_help$(_OBJ) $(O)sq_idx$(_OBJ) $(O)sq_kill$(_OBJ)
 OBJS3	= $(O)sq_lock$(_OBJ) $(O)sq_misc$(_OBJ) $(O)sq_msg$(_OBJ) $(O)sq_read$(_OBJ)
-OBJS4	= $(O)sq_uid$(_OBJ) $(O)sq_write$(_OBJ) $(O)sq3_area$(_OBJ) $(O)sq3_link$(_OBJ)
-OBJS5	= $(O)sq3_meta$(_OBJ) $(O)sq3_pack$(_OBJ) $(O)sq3_read$(_OBJ) $(O)sq3_schema$(_OBJ)
-OBJS6	= $(O)sq3_sort$(_OBJ) $(O)sq3_subf$(_OBJ) $(O)sq3_write$(_OBJ) $(O)sq3_xmsg$(_OBJ)
-OBJS7	= $(O)structrw$(_OBJ)
-OBJS	= $(OBJS1) $(OBJS2) $(OBJS3) $(OBJS4) $(OBJS5) $(OBJS6) $(OBJS7)
+OBJS4	= $(O)sq_uid$(_OBJ) $(O)sq_write$(_OBJ) $(O)structrw$(_OBJ)
+OBJS	= $(OBJS1) $(OBJS2) $(OBJS3) $(OBJS4)
+
+# Optional SQLite3 (.sq3) storage driver objects
+SQ3_OBJS = $(O)sq3_area$(_OBJ) $(O)sq3_link$(_OBJ) $(O)sq3_meta$(_OBJ) \
+	   $(O)sq3_pack$(_OBJ) $(O)sq3_read$(_OBJ) $(O)sq3_schema$(_OBJ) \
+	   $(O)sq3_sort$(_OBJ) $(O)sq3_subf$(_OBJ) $(O)sq3_write$(_OBJ) \
+	   $(O)sq3_xmsg$(_OBJ)
 
 # Binary file(s) to build from sources
 PROGRAMS=

@@ -14,6 +14,8 @@
 
 #include "sq3_int.h"
 
+#ifdef HAS_SQLITE
+
 static SQLITEBASE * sq3_open_list = NULL;
 
 static struct _apifuncs sq3_funcs = {
@@ -410,3 +412,7 @@ dword _XPENTRY SqliteGetHash(HAREA mh, dword msgnum)
     msgapierr = MERR_NONE;
     return rc;
 }
+
+#else
+extern int sq3_area_sqlite_disabled(void);
+#endif /* HAS_SQLITE */

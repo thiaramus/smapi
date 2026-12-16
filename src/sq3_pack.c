@@ -14,6 +14,8 @@
 
 #include "sq3_int.h"
 
+#ifdef HAS_SQLITE
+
 static dword sq3_next_surviving(sqlite3 * db, dword start_uid)
 {
     static const char * sql =
@@ -247,3 +249,7 @@ int _XPENTRY Sqlite_LastreadRange(HAREA mh, dword * min_lread, dword * max_lread
     msgapierr = MERR_NONE;
     return 0;
 }
+
+#else
+extern int sq3_pack_sqlite_disabled(void);
+#endif /* HAS_SQLITE */

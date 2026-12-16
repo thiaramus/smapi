@@ -89,8 +89,13 @@ include makefile.inc
 
 ## Additions (add into end of strings) ##
 
-# libraries need to build binary file (add into end of string)
+# Optional SQLite3 (.sq3) support (set USE_SQLITE=0 to disable)
+USE_SQLITE ?= 1
+ifeq ($(USE_SQLITE),1)
+OBJS	+= $(SQ3_OBJS)
+CDEFS	+= -DHAS_SQLITE
 LIBS	+= -lsqlite3
+endif
 
 # Append includes dir and debug code generate options (if defined)
 CFLAGS	+= -I$(H_DIR) -I../../huskylib $(DEBUG)

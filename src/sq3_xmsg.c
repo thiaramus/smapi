@@ -17,6 +17,8 @@
 
 #include "sq3_int.h"
 
+#ifdef HAS_SQLITE
+
 typedef struct
 {
     dword xmsg_bit;
@@ -338,3 +340,7 @@ void sq3_msgh_to_xmsg(struct _msgh * msgh, XMSG * msg)
     msg->xmtimesread = msgh->hdr.TimesRead;
     msg->xmcost      = msgh->hdr.Cost;
 }
+
+#else
+extern int sq3_xmsg_sqlite_disabled(void);
+#endif /* HAS_SQLITE */

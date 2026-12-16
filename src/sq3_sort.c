@@ -14,6 +14,8 @@
 
 #include "sq3_int.h"
 
+#ifdef HAS_SQLITE
+
 typedef struct
 {
     dword orig_uid;
@@ -440,3 +442,7 @@ int _XPENTRY Sqlite_SortUnread(HAREA mh, dword after_uid, unsigned int * sorted_
     msgapierr     = MERR_NONE;
     return 0;
 }
+
+#else
+extern int sq3_sort_sqlite_disabled(void);
+#endif /* HAS_SQLITE */

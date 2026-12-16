@@ -20,6 +20,8 @@
 
 #include "sq3_int.h"
 
+#ifdef HAS_SQLITE
+
 int sq3_load_meta(SQLITEBASE * sb)
 {
     static const char * sql =
@@ -305,3 +307,7 @@ int SqliteDeleteBase(char * name)
     pfree(fn);
     return rc;
 }
+
+#else
+extern int sq3_meta_sqlite_disabled(void);
+#endif /* HAS_SQLITE */

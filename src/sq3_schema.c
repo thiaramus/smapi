@@ -23,6 +23,8 @@
 
 #include "sq3_int.h"
 
+#ifdef HAS_SQLITE
+
 static const char * sq3_conn_pragmas =
     "PRAGMA busy_timeout = 5000;"
 #ifdef __DOS__
@@ -399,3 +401,7 @@ void sq3_close_db(SQLITEBASE * sb)
         sb->db = NULL;
     }
 }
+
+#else
+extern int sq3_schema_sqlite_disabled(void);
+#endif /* HAS_SQLITE */

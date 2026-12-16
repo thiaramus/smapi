@@ -14,6 +14,8 @@
 
 #include "sq3_int.h"
 
+#ifdef HAS_SQLITE
+
 static int sq3_col_dup_blob(sqlite3_stmt * stmt, int col, byte ** dst, dword * dst_len)
 {
     const void * ptr;
@@ -376,3 +378,7 @@ dword _XPENTRY SqliteGetCtrlLen(MSGH * msgh)
 {
     return InvalidMsgh(msgh) ? 0L : msgh->clen;
 }
+
+#else
+extern int sq3_read_sqlite_disabled(void);
+#endif /* HAS_SQLITE */

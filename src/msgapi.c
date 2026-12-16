@@ -33,6 +33,9 @@
 #include <huskylib/huskyext.h>
 
 #include "msgapi.h"
+#ifndef HAS_SQLITE
+#include "api_sq3.h"
+#endif
 #include "apidebug.h"
 
 unsigned _SquishCloseOpenAreas(void);
@@ -670,3 +673,106 @@ int _XPENTRY CheckSmapiVersion(int need_major,
 
     return 0;
 }
+
+#ifndef HAS_SQLITE
+MSGA * MSGAPI SqliteOpenArea(byte * name, word mode, word type)
+{
+    unused(name);
+    unused(mode);
+    unused(type);
+    msgapierr = MERR_BADA;
+    return NULL;
+}
+
+sword MSGAPI SqliteValidate(byte * name)
+{
+    unused(name);
+    return FALSE;
+}
+
+int SqliteDeleteBase(char * name)
+{
+    unused(name);
+    return FALSE;
+}
+
+int SqliteCloseOpenAreas(void)
+{
+    return 0;
+}
+
+int _XPENTRY Sqlite_GetHdr(HAREA mh, dword msgnum, JAMHDR * hdr)
+{
+    unused(mh);
+    unused(msgnum);
+    unused(hdr);
+    msgapierr = MERR_BADA;
+    return -1;
+}
+
+int _XPENTRY Sqlite_WriteReplyLinks(HAREA mh,
+                                    dword msgnum,
+                                    dword reply_to,
+                                    dword reply_1st,
+                                    dword reply_next)
+{
+    unused(mh);
+    unused(msgnum);
+    unused(reply_to);
+    unused(reply_1st);
+    unused(reply_next);
+    msgapierr = MERR_BADA;
+    return -1;
+}
+
+char * _XPENTRY Sqlite_GetKludge(HAREA mh, dword msgnum, word what)
+{
+    unused(mh);
+    unused(msgnum);
+    unused(what);
+    msgapierr = MERR_BADA;
+    return NULL;
+}
+
+int _XPENTRY Sqlite_ReadLastread(HAREA mh, dword user_crc, JAMLREAD * lread)
+{
+    unused(mh);
+    unused(user_crc);
+    unused(lread);
+    msgapierr = MERR_BADA;
+    return -1;
+}
+
+int _XPENTRY Sqlite_WriteLastread(HAREA mh, const JAMLREAD * lread)
+{
+    unused(mh);
+    unused(lread);
+    msgapierr = MERR_BADA;
+    return -1;
+}
+
+int _XPENTRY Sqlite_CompactArea(HAREA mh)
+{
+    unused(mh);
+    msgapierr = MERR_BADA;
+    return -1;
+}
+
+int _XPENTRY Sqlite_LastreadRange(HAREA mh, dword * min_lread, dword * max_lread)
+{
+    unused(mh);
+    unused(min_lread);
+    unused(max_lread);
+    msgapierr = MERR_BADA;
+    return -1;
+}
+
+int _XPENTRY Sqlite_SortUnread(HAREA mh, dword after_uid, unsigned int * sorted_count)
+{
+    unused(mh);
+    unused(after_uid);
+    unused(sorted_count);
+    msgapierr = MERR_BADA;
+    return -1;
+}
+#endif /* !HAS_SQLITE */

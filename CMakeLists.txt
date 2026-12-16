@@ -12,6 +12,7 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 include(GNUInstallDirs)
 
 option(BUILD_SHARED_LIBS "Build shared libs" ON)
+option(WITH_SQLITE "Enable MSGTYPE_SQLITE (.sq3) support" ON)
 
 if(CMAKE_BUILD_TYPE MATCHES Debug)
   set(CMAKE_CONFIGURATION_TYPES "Debug" CACHE STRING "My multi config types" FORCE)
@@ -54,20 +55,32 @@ endif (MSVC)
 
 
 find_library(husky_LIB NAMES husky PATHS "${CMAKE_FIND_ROOT_PATH}")
-find_package(SQLite3 QUIET)
-if(TARGET SQLite3::SQLite3)
-  set(SQLITE3_LIBRARIES SQLite3::SQLite3)
-elseif(TARGET SQLite::SQLite3)
-  set(SQLITE3_LIBRARIES SQLite::SQLite3)
-else()
-  find_path(SQLite3_INCLUDE_DIRS sqlite3.h)
-  find_library(SQLITE3_LIBRARIES NAMES sqlite3)
-  if(NOT SQLite3_INCLUDE_DIRS OR NOT SQLITE3_LIBRARIES)
-    message(FATAL_ERROR "SQLite3 development headers and library not found")
+set(HAVE_SQLITE 0)
+set(SQLITE3_LIBRARIES "")
+if(WITH_SQLITE)
+  find_package(SQLite3 QUIET)
+  if(TARGET SQLite3::SQLite3)
+    set(SQLITE3_LIBRARIES SQLite3::SQLite3)
+    set(HAVE_SQLITE 1)
+  elseif(TARGET SQLite::SQLite3)
+    set(SQLITE3_LIBRARIES SQLite::SQLite3)
+    set(HAVE_SQLITE 1)
+  else()
+    find_path(SQLite3_INCLUDE_DIRS sqlite3.h)
+    find_library(SQLITE3_LIBRARIES NAMES sqlite3)
+    if(SQLite3_INCLUDE_DIRS AND SQLITE3_LIBRARIES)
+      set(HAVE_SQLITE 1)
+    else()
+      set(SQLITE3_LIBRARIES "")
+      message(WARNING "SQLite3 development headers and library not found; building without MSGTYPE_SQLITE (.sq3) support")
+    endif()
   endif()
 endif()
-if(SQLite3_INCLUDE_DIRS)
-  include_directories(${SQLite3_INCLUDE_DIRS})
+if(HAVE_SQLITE)
+  ADD_DEFINITIONS(-DHAS_SQLITE)
+  if(SQLite3_INCLUDE_DIRS)
+    include_directories(${SQLite3_INCLUDE_DIRS})
+  endif()
 endif()
 
 message("-------------------------")
@@ -75,6 +88,7 @@ message("System            : ${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_VERSION}")
 message("Compiler          : ${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION}")
 message("Prefix            : ${CMAKE_INSTALL_PREFIX} (run \"cmake . -DCMAKE_INSTALL_PREFIX:PATH=/other\" for other prefix)")
 message("libhusky          : ${husky_LIB}")
+message("SQLite3           : ${HAVE_SQLITE}")
 message("Build shared      : ${BUILD_SHARED_LIBS}")
 message("Build type        : ${CMAKE_CONFIGURATION_TYPES}")
 message("-------------------------")
@@ -93,18 +107,22 @@ SET(smapi_SOURCES src/api_jam.c
   src/sq_read.c
   src/sq_uid.c
   src/sq_write.c
-  src/sq3_area.c
-  src/sq3_link.c
-  src/sq3_meta.c
-  src/sq3_pack.c
-  src/sq3_read.c
-  src/sq3_schema.c
-  src/sq3_sort.c
-  src/sq3_subf.c
-  src/sq3_write.c
-  src/sq3_xmsg.c
   src/structrw.c
 )
+if(HAVE_SQLITE)
+  list(APPEND smapi_SOURCES
+    src/sq3_area.c
+    src/sq3_link.c
+    src/sq3_meta.c
+    src/sq3_pack.c
+    src/sq3_read.c
+    src/sq3_schema.c
+    src/sq3_sort.c
+    src/sq3_subf.c
+    src/sq3_write.c
+    src/sq3_xmsg.c
+  )
+endif()
 
 SET(smapi_HEADERS smapi/api_brow.h
   smapi/apidebug.h
