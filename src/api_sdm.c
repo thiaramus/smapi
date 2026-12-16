@@ -325,9 +325,18 @@ static MSGH * _XPENTRY SdmOpenMsg(MSGA * mh, word mode, dword msgnum)
         }
     }
 
-    if(msgnum <= mh->num_msg && msgnum > 0)
+    if(mode == MOPEN_CREATE && msgnum == 1L && mh->isecho)
+    {
+        /* msgnum == 1 with MOPEN_CREATE in an echo area writes the 1.msg HWM marker */
+        msguid = 1;
+    }
+    else if(msgnum <= mh->num_msg && msgnum > 0)
     {
         msguid = SdmMsgnToUid(mh, msgnum);
+    }
+    else if(mode == MOPEN_CREATE && msgnum > 0)
+    {
+        msguid = msgnum;
     }
 
     if(mode == MOPEN_CREATE)
@@ -362,7 +371,7 @@ static MSGH * _XPENTRY SdmOpenMsg(MSGA * mh, word mode, dword msgnum)
                 }
             }
 
-            msgnum = ++mh->num_msg;
+            msgnum = mh->num_msg + 1;
             msguid = ++mh->high_msg;
 
             /*
@@ -371,7 +380,7 @@ static MSGH * _XPENTRY SdmOpenMsg(MSGA * mh, word mode, dword msgnum)
              */
             if(mh->isecho && msgnum == 1)
             {
-                msgnum = mh->high_msg = 2;
+                msgnum = msguid = mh->high_msg = 2;
             }
         }
         else
@@ -474,10 +483,13 @@ static MSGH * _XPENTRY SdmOpenMsg(MSGA * mh, word mode, dword msgnum)
              *  everything up by one since we're adding this new message
              *  in between two others.
              */
-            if((dword)Mhd->msgnum[msgnum - 1] != msguid)
+            if(mh->num_msg == 0 || (dword)Mhd->msgnum[msgnum - 1] != msguid)
             {
-                memmove(Mhd->msgnum + msgnum, Mhd->msgnum + msgnum - 1,
-                        ((size_t)mh->num_msg - msgnum) * sizeof(Mhd->msgnum[0]));
+                if(mh->num_msg >= msgnum)
+                {
+                    memmove(Mhd->msgnum + msgnum, Mhd->msgnum + msgnum - 1,
+                            ((size_t)(mh->num_msg - msgnum + 1)) * sizeof(Mhd->msgnum[0]));
+                }
                 Mhd->msgnum[msgnum - 1] = (word)msguid;
                 mh->num_msg++;
             }
