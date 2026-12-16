@@ -66,6 +66,7 @@ dos:
    ```
   Be shure to build all Husky projects the same way, either statically or
   dynamically.
+- SQLite3 (`.sq3` / `MSGTYPE_SQLITE`) support is enabled by default via `-DWITH_SQLITE=ON` when SQLite3 development headers are installed (pass `-DWITH_SQLITE=OFF` to disable). See [SQLITE.md](SQLITE.md) for prerequisites, full Husky build order, and `fidoconfig` setup.
 - Afterwards, generated files can be used to compile the project.
    ```sh
       $ cmake --build build
