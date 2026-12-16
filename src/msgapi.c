@@ -58,13 +58,15 @@ const char * _XPENTRY smapi_cvs_date(void)
 int _MsgCloseApi(void)
 {
     int result = 0;
+    int sq3_res;
 
 /*
    TODO: DeInit (close open areas etc.) for all msgbase types
  */
     _SquishDeInit();
-    result = JamCloseOpenAreas();
-    return result;
+    result  = JamCloseOpenAreas();
+    sq3_res = SqliteCloseOpenAreas();
+    return (result != 0) ? result : sq3_res;
 }
 
 #ifdef HAS_SIGNAL_H /* old: #ifdef __UNIX__ */
@@ -122,6 +124,9 @@ MSGA * _XPENTRY MsgOpenArea(byte * name, word mode, word type)
         case MSGTYPE_JAM:
             return JamOpenArea(name, mode, type);
 
+        case MSGTYPE_SQLITE:
+            return SqliteOpenArea(name, mode, type);
+
         case MSGTYPE_SDM:
             return SdmOpenArea(name, mode, type);
 
@@ -150,6 +155,9 @@ int MsgDeleteBase(char * name, word type)
         case MSGTYPE_JAM:
             return JamDeleteBase(name);
 
+        case MSGTYPE_SQLITE:
+            return SqliteDeleteBase(name);
+
         case MSGTYPE_SDM:
             return SdmDeleteBase(name);
 
@@ -167,6 +175,9 @@ sword _XPENTRY MsgValidate(word type, byte * name)
 
         case MSGTYPE_JAM:
             return JamValidate(name);
+
+        case MSGTYPE_SQLITE:
+            return SqliteValidate(name);
 
         case MSGTYPE_SDM:
             return SdmValidate(name);

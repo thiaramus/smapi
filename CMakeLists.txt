@@ -54,6 +54,21 @@ endif (MSVC)
 
 
 find_library(husky_LIB NAMES husky PATHS "${CMAKE_FIND_ROOT_PATH}")
+find_package(SQLite3 QUIET)
+if(TARGET SQLite3::SQLite3)
+  set(SQLITE3_LIBRARIES SQLite3::SQLite3)
+elseif(TARGET SQLite::SQLite3)
+  set(SQLITE3_LIBRARIES SQLite::SQLite3)
+else()
+  find_path(SQLite3_INCLUDE_DIRS sqlite3.h)
+  find_library(SQLITE3_LIBRARIES NAMES sqlite3)
+  if(NOT SQLite3_INCLUDE_DIRS OR NOT SQLITE3_LIBRARIES)
+    message(FATAL_ERROR "SQLite3 development headers and library not found")
+  endif()
+endif()
+if(SQLite3_INCLUDE_DIRS)
+  include_directories(${SQLite3_INCLUDE_DIRS})
+endif()
 
 message("-------------------------")
 message("System            : ${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_VERSION}")
@@ -78,6 +93,15 @@ SET(smapi_SOURCES src/api_jam.c
   src/sq_read.c
   src/sq_uid.c
   src/sq_write.c
+  src/sq3_area.c
+  src/sq3_link.c
+  src/sq3_meta.c
+  src/sq3_pack.c
+  src/sq3_read.c
+  src/sq3_schema.c
+  src/sq3_subf.c
+  src/sq3_write.c
+  src/sq3_xmsg.c
   src/structrw.c
 )
 
@@ -88,6 +112,7 @@ SET(smapi_HEADERS smapi/api_brow.h
   smapi/api_sdm.h
   smapi/api_sdmp.h
   smapi/api_sq.h
+  smapi/api_sq3.h
   smapi/api_sqp.h
   smapi/msgapi.h
   smapi/old_msg.h
@@ -96,7 +121,7 @@ SET(smapi_HEADERS smapi/api_brow.h
 ADD_LIBRARY(smapi ${smapi_SOURCES})
 set_target_properties(smapi PROPERTIES VERSION ${smapi_VERSION})
 set_target_properties(smapi PROPERTIES PUBLIC_HEADER "${smapi_HEADERS}")
-target_link_libraries(smapi ${husky_LIB})
+target_link_libraries(smapi ${husky_LIB} ${SQLITE3_LIBRARIES})
 if (NOT MSVC)
   INSTALL(TARGETS smapi
     RUNTIME DESTINATION bin

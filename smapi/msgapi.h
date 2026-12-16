@@ -37,12 +37,14 @@ extern "C" {
 #define MSGAREA_CRIFNEC     0x02
 /* Message & messagebase types (FIDO/OPUS, jam, squish, passthrough, ...) */
 /*  - types by storage type */
-#define MSGTYPE_STORAGES    0x0F /* MSGTYPE_SDM | MSGTYPE_SQUISH |
-                                    MSGTYPE_PASSTHROUGH | MSGTYPE_JAM */
+#define MSGTYPE_STORAGES    0x1F /* MSGTYPE_SDM | MSGTYPE_SQUISH |
+                                    MSGTYPE_PASSTHROUGH | MSGTYPE_JAM |
+                                    MSGTYPE_SQLITE */
 #define MSGTYPE_SDM         0x01
 #define MSGTYPE_SQUISH      0x02
 #define MSGTYPE_PASSTHROUGH 0x04
 #define MSGTYPE_JAM         0x08
+#define MSGTYPE_SQLITE      0x10
 /*  - types by area type (echo, net, ...) */
 #define MSGTYPE_AREAS       0x1C0   /* MSGTYPE_ECHO | ... */
 #define MSGTYPE_ECHO        0x80
@@ -369,6 +371,11 @@ MSGA * MSGAPI JamOpenArea(byte * name, word mode, word type);
 sword MSGAPI JamValidate(byte * name);
 int JamDeleteBase(char * name);
 int JamCloseOpenAreas(void);
+MSGA * MSGAPI SqliteOpenArea(byte * name, word mode, word type);
+sword MSGAPI SqliteValidate(byte * name);
+int SqliteDeleteBase(char * name);
+int SqliteCloseOpenAreas(void);
+HUSKYEXT int _XPENTRY Sqlite_CompactArea(HAREA mh);
 HUSKYEXT byte * _XPENTRY CvtCtrlToKludge(byte * ctrl);
 HUSKYEXT byte * _XPENTRY GetCtrlToken(byte * where, byte * what);
 HUSKYEXT byte * _XPENTRY CopyToControlBuf(byte * txt, byte ** newtext, size_t * length);
