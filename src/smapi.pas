@@ -44,6 +44,7 @@ const
   MSGTYPE_SDM = $01; // *.MSG
   MSGTYPE_SQUISH = $02; // squish
   MSGTYPE_JAM = $08; // jam
+  MSGTYPE_SQLITE = $10; // sqlite (.sq3)
   MSGTYPE_ECHO = $80;
   MSGTYPE_NOTH = $0100; // ??
 
@@ -865,6 +866,9 @@ function SquishValidate(name: PChar): sword; cdecl;
 function JamOpenArea(name: PChar; mode: sword; _type: sword): PAreaHandle; cdecl;
 function JamValidate(name: PChar): sword; cdecl;
 
+function SqliteOpenArea(name: PChar; mode: sword; _type: sword): PAreaHandle; cdecl;
+function SqliteValidate(name: PChar): sword; cdecl;
+
 function CvtCtrlToKludge(ctrl: PChar): PChar; cdecl;
 function GetCtrlToken(where: PChar; what: PChar): PChar; cdecl;
 function CopyToControlBuf(txt: PChar; newtext: PPChar; length: PLongInt): PChar; cdecl;
@@ -1027,6 +1031,10 @@ function SquishValidate(name: PChar): sword; cdecl; external LIBSMAPI_NAME name 
 function JamOpenArea(name: PChar; mode: sword; _type: sword): PAreaHandle; cdecl; external LIBSMAPI_NAME name 'JamOpenArea';
 
 function JamValidate(name: PChar): sword; cdecl; external LIBSMAPI_NAME name 'JamValidate';
+
+function SqliteOpenArea(name: PChar; mode: sword; _type: sword): PAreaHandle; cdecl; external LIBSMAPI_NAME name 'SqliteOpenArea';
+
+function SqliteValidate(name: PChar): sword; cdecl; external LIBSMAPI_NAME name 'SqliteValidate';
 
 function CvtCtrlToKludge(ctrl: PChar): PChar; cdecl; external LIBSMAPI_NAME name 'CvtCtrlToKludge';
 

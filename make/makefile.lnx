@@ -90,7 +90,7 @@ include makefile.inc
 ## Additions (add into end of strings) ##
 
 # libraries need to build binary file (add into end of string)
-LIBS	+=
+LIBS	+= -lsqlite3
 
 # Append includes dir and debug code generate options (if defined)
 CFLAGS	+= -I$(H_DIR) -I../../huskylib $(DEBUG)
@@ -111,7 +111,7 @@ $(TARGETLIB):	$(OBJS)
 	$(RANLIB) $@
 	
 $(TARGETDLL):	$(OBJS)
-	$(CC) $(DLLOPT) $(CFLAGS) $(NAMEOPT)$@ $^
+	$(CC) $(DLLOPT) $(CFLAGS) $(NAMEOPT)$@ $^ $(LIBS)
 
 clean:
 	-$(RM) $(RMFLAGS) *$(_OBJ)

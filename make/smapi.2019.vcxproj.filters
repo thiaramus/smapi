@@ -26,6 +26,9 @@
     <ClInclude Include="..\smapi\api_sq.h">
       <Filter>headers</Filter>
     </ClInclude>
+    <ClInclude Include="..\smapi\api_sq3.h">
+      <Filter>headers</Filter>
+    </ClInclude>
     <ClInclude Include="..\smapi\api_sqp.h">
       <Filter>headers</Filter>
     </ClInclude>
@@ -80,6 +83,36 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\sq_write.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\sq3_area.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\sq3_link.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\sq3_meta.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\sq3_pack.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\sq3_read.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\sq3_schema.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\sq3_sort.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\sq3_subf.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\sq3_write.c">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\sq3_xmsg.c">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="..\src\structrw.c">

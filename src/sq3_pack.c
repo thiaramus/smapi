@@ -211,3 +211,39 @@ int _XPENTRY Sqlite_CompactArea(HAREA mh)
     msgapierr = MERR_NONE;
     return 0;
 }
+
+int _XPENTRY Sqlite_LastreadRange(HAREA mh, dword * min_lread, dword * max_lread)
+{
+    static const char * sql =
+        "SELECT COALESCE(MIN(last_read_msg), 0), COALESCE(MAX(last_read_msg), 0) "
+        "FROM lastreads;";
+    SQLITEBASE * sb;
+    sqlite3_stmt * st = NULL;
+
+    if(InvalidMh(mh))
+    {
+        msgapierr = MERR_BADA;
+        return -1;
+    }
+
+    if(min_lread) *min_lread = 0;
+    if(max_lread) *max_lread = 0;
+
+    sb = Sqd(mh);
+
+    if(sqlite3_prepare_v2(sb->db, sql, -1, &st, NULL) != SQLITE_OK)
+    {
+        msgapierr = MERR_BADF;
+        return -1;
+    }
+
+    if(sqlite3_step(st) == SQLITE_ROW)
+    {
+        if(min_lread) *min_lread = (dword)sqlite3_column_int64(st, 0);
+        if(max_lread) *max_lread = (dword)sqlite3_column_int64(st, 1);
+    }
+
+    sqlite3_finalize(st);
+    msgapierr = MERR_NONE;
+    return 0;
+}

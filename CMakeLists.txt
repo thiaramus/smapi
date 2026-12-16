@@ -99,6 +99,7 @@ SET(smapi_SOURCES src/api_jam.c
   src/sq3_pack.c
   src/sq3_read.c
   src/sq3_schema.c
+  src/sq3_sort.c
   src/sq3_subf.c
   src/sq3_write.c
   src/sq3_xmsg.c
