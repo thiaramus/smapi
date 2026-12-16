@@ -16,15 +16,12 @@
 
 #ifdef HAS_SQLITE
 
-static dword sq3_next_surviving(sqlite3 * db, dword start_uid)
+static dword sq3_next_surviving(sqlite3_stmt * lookup, dword start_uid)
 {
-    static const char * sql =
-        "SELECT reply_next, is_deleted FROM messages WHERE msg_num = ?;";
-    sqlite3_stmt * stmt = NULL;
-    dword cur           = start_uid;
-    int hops            = 0;
+    dword cur = start_uid;
+    int hops  = 0;
 
-    if(cur == 0 || sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK)
+    if(cur == 0 || !lookup)
     {
         return 0;
     }
@@ -34,17 +31,17 @@ static dword sq3_next_surviving(sqlite3 * db, dword start_uid)
         int is_del;
         dword nxt;
 
-        sqlite3_reset(stmt);
-        sqlite3_bind_int64(stmt, 1, (sqlite3_int64)cur);
+        sqlite3_reset(lookup);
+        sqlite3_bind_int64(lookup, 1, (sqlite3_int64)cur);
 
-        if(sqlite3_step(stmt) != SQLITE_ROW)
+        if(sqlite3_step(lookup) != SQLITE_ROW)
         {
             cur = 0;
             break;
         }
 
-        nxt    = (dword)sqlite3_column_int64(stmt, 0);
-        is_del = sqlite3_column_int(stmt, 1);
+        nxt    = (dword)sqlite3_column_int64(lookup, 0);
+        is_del = sqlite3_column_int(lookup, 1);
 
         if(is_del == 0)
         {
@@ -55,23 +52,26 @@ static dword sq3_next_surviving(sqlite3 * db, dword start_uid)
         hops++;
     }
 
-    sqlite3_finalize(stmt);
+    sqlite3_reset(lookup);
     return (hops >= 4096) ? 0 : cur;
 }
 
 static int sq3_fix_reply_chains(sqlite3 * db)
 {
+    static const char * lookup_sql =
+        "SELECT reply_next, is_deleted FROM messages WHERE msg_num = ?;";
     static const char * sel_sql =
         "SELECT msg_num, reply_1st, reply_next FROM messages "
         "WHERE is_deleted = 0 AND (reply_1st != 0 OR reply_next != 0);";
     static const char * upd_sql =
         "UPDATE messages SET reply_1st = ?, reply_next = ? WHERE msg_num = ?;";
-    sqlite3_stmt * sel = NULL;
-    sqlite3_stmt * upd = NULL;
+    sqlite3_stmt * lookup = NULL;
+    sqlite3_stmt * sel    = NULL;
+    sqlite3_stmt * upd    = NULL;
     int rc;
 
     if(sq3_exec_sql(db,
-                    "UPDATE messages SET reply_to = 0 "
+                    "UPDATE messages SET reply_to = 0, reply_next = 0 "
                     "WHERE is_deleted = 0 AND reply_to != 0 "
                     "  AND NOT EXISTS (SELECT 1 FROM messages p "
                     "                  WHERE p.msg_num = messages.reply_to "
@@ -80,9 +80,18 @@ static int sq3_fix_reply_chains(sqlite3 * db)
         return -1;
     }
 
-    if(sqlite3_prepare_v2(db, sel_sql, -1, &sel, NULL) != SQLITE_OK ||
+    if(sq3_exec_sql(db,
+                    "UPDATE messages SET reply_next = 0 "
+                    "WHERE is_deleted = 0 AND reply_to = 0 AND reply_next != 0;") != 0)
+    {
+        return -1;
+    }
+
+    if(sqlite3_prepare_v2(db, lookup_sql, -1, &lookup, NULL) != SQLITE_OK ||
+       sqlite3_prepare_v2(db, sel_sql, -1, &sel, NULL) != SQLITE_OK ||
        sqlite3_prepare_v2(db, upd_sql, -1, &upd, NULL) != SQLITE_OK)
     {
+        if(lookup) sqlite3_finalize(lookup);
         if(sel) sqlite3_finalize(sel);
         if(upd) sqlite3_finalize(upd);
         return -1;
@@ -93,8 +102,8 @@ static int sq3_fix_reply_chains(sqlite3 * db)
         dword uid  = (dword)sqlite3_column_int64(sel, 0);
         dword r1   = (dword)sqlite3_column_int64(sel, 1);
         dword rn   = (dword)sqlite3_column_int64(sel, 2);
-        dword nr1  = r1 ? sq3_next_surviving(db, r1) : 0;
-        dword nrn  = rn ? sq3_next_surviving(db, rn) : 0;
+        dword nr1  = r1 ? sq3_next_surviving(lookup, r1) : 0;
+        dword nrn  = rn ? sq3_next_surviving(lookup, rn) : 0;
 
         if(nr1 != r1 || nrn != rn)
         {
@@ -105,6 +114,7 @@ static int sq3_fix_reply_chains(sqlite3 * db)
 
             if(sqlite3_step(upd) != SQLITE_DONE)
             {
+                sqlite3_finalize(lookup);
                 sqlite3_finalize(sel);
                 sqlite3_finalize(upd);
                 return -1;
@@ -112,6 +122,7 @@ static int sq3_fix_reply_chains(sqlite3 * db)
         }
     }
 
+    sqlite3_finalize(lookup);
     sqlite3_finalize(sel);
     sqlite3_finalize(upd);
     return (rc == SQLITE_DONE) ? 0 : -1;
@@ -156,6 +167,7 @@ int _XPENTRY Sqlite_CompactArea(HAREA mh)
     sqlite3_int64 freelist_count;
     sqlite3_int64 page_size;
     sqlite3_int64 wasted_bytes;
+    int was_locked;
 
     if(InvalidMh(mh))
     {
@@ -164,13 +176,27 @@ int _XPENTRY Sqlite_CompactArea(HAREA mh)
 
     sb = Sqd(mh);
 
-    if(mh->locked && SqliteUnlock(mh) != 0)
+    if(sb->msgs_open > 0)
+    {
+        msgapierr = MERR_EOPEN;
+        return -1;
+    }
+
+    was_locked = mh->locked ? 1 : 0;
+
+    if(was_locked && SqliteUnlock(mh) != 0)
     {
         return -1;
     }
 
     if(sq3_begin_immediate(sb) != 0)
     {
+        if(was_locked)
+        {
+            word saved_err = msgapierr;
+            SqliteLock(mh);
+            msgapierr = saved_err;
+        }
         return -1;
     }
 
@@ -180,18 +206,34 @@ int _XPENTRY Sqlite_CompactArea(HAREA mh)
        sq3_exec_sql(sb->db, meta_sql) != 0)
     {
         sq3_rollback(sb);
+        if(was_locked)
+        {
+            SqliteLock(mh);
+        }
         msgapierr = MERR_BADF;
         return -1;
     }
 
     if(sq3_commit(sb) != 0)
     {
+        word saved_err = msgapierr;
         sq3_rollback(sb);
+        if(was_locked)
+        {
+            SqliteLock(mh);
+        }
+        msgapierr = saved_err;
         return -1;
     }
 
     if(sq3_refresh_active_uids(mh, 1) != 0)
     {
+        if(was_locked)
+        {
+            word saved_err = msgapierr;
+            SqliteLock(mh);
+            msgapierr = saved_err;
+        }
         return -1;
     }
 
@@ -208,6 +250,11 @@ int _XPENTRY Sqlite_CompactArea(HAREA mh)
     {
         sq3_exec_sql(sb->db, "VACUUM;");
         sq3_exec_sql(sb->db, "PRAGMA wal_checkpoint(TRUNCATE);");
+    }
+
+    if(was_locked && SqliteLock(mh) != 0)
+    {
+        return -1;
     }
 
     msgapierr = MERR_NONE;

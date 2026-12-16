@@ -97,15 +97,81 @@ int sq3_save_meta(SQLITEBASE * sb, int bump_mod)
     return 0;
 }
 
+int sq3_update_hwm_only(SQLITEBASE * sb, dword hwm)
+{
+    static const char * sql =
+        "UPDATE area_meta "
+        "SET highwater_mark = ?, mod_counter = mod_counter + 1 "
+        "WHERE id = 1;";
+    sqlite3_stmt * st = NULL;
+    int rc;
+
+    if(!sb || !sb->db)
+    {
+        return -1;
+    }
+
+    if(sqlite3_prepare_v2(sb->db, sql, -1, &st, NULL) != SQLITE_OK)
+    {
+        msgapierr = MERR_BADF;
+        return -1;
+    }
+
+    sqlite3_bind_int64(st, 1, (sqlite3_int64)hwm);
+    rc = sqlite3_step(st);
+    sqlite3_finalize(st);
+
+    if(rc != SQLITE_DONE)
+    {
+        msgapierr = MERR_BADF;
+        return -1;
+    }
+
+    return 0;
+}
+
+int sq3_bump_mod_counter(SQLITEBASE * sb)
+{
+    static const char * sql =
+        "UPDATE area_meta SET mod_counter = mod_counter + 1 WHERE id = 1;";
+
+    if(!sb || !sb->db)
+    {
+        return -1;
+    }
+
+    if(sq3_exec_sql(sb->db, sql) != 0)
+    {
+        msgapierr = MERR_BADF;
+        return -1;
+    }
+
+    return 0;
+}
+
 int sq3_append_active_uid(SQLITEBASE * sb, dword uid)
 {
     dword * grown;
-    dword new_cap;
+    size_t new_cap;
 
     if(sb->active_msgs >= sb->active_cap)
     {
-        new_cap = sb->active_cap ? (sb->active_cap * 2) : 64;
-        grown   = (dword *)realloc(sb->active_uids, sizeof(dword) * new_cap);
+        if(sb->active_cap == 0)
+        {
+            new_cap = 64;
+        }
+        else if(sb->active_cap > ((dword)-1) / 2 ||
+                (size_t)sb->active_cap > ((size_t)-1) / (2 * sizeof(dword)))
+        {
+            msgapierr = MERR_NOMEM;
+            return -1;
+        }
+        else
+        {
+            new_cap = (size_t)sb->active_cap * 2;
+        }
+
+        grown = (dword *)realloc(sb->active_uids, sizeof(dword) * new_cap);
 
         if(!grown)
         {
@@ -114,7 +180,7 @@ int sq3_append_active_uid(SQLITEBASE * sb, dword uid)
         }
 
         sb->active_uids = grown;
-        sb->active_cap  = new_cap;
+        sb->active_cap  = (dword)new_cap;
     }
 
     sb->active_uids[sb->active_msgs++] = uid;
@@ -141,19 +207,23 @@ int sq3_refresh_active_uids(MSGA * mh, int force)
 {
     static const char * sql =
         "SELECT msg_num FROM messages WHERE is_deleted = 0 ORDER BY msg_num ASC;";
-    SQLITEBASE * sb = Sqd(mh);
+    SQLITEBASE * sb  = Sqd(mh);
+    dword * tmp_uids = NULL;
+    dword tmp_count  = 0;
+    dword tmp_cap    = 0;
     int rc;
 
-    if(!force && sq3_load_meta(sb) == 0 &&
-       sb->cached_mod_counter == sb->mod_counter &&
-       sb->active_uids != NULL && mh->num_msg == sb->active_msgs)
-    {
-        return 0;
-    }
-
-    if(!force && !sb->active_uids && sq3_load_meta(sb) != 0)
+    if(sq3_load_meta(sb) != 0)
     {
         return -1;
+    }
+
+    if(!force &&
+       sb->cached_mod_counter == sb->mod_counter &&
+       mh->num_msg == sb->active_msgs &&
+       (sb->active_msgs == 0 || sb->active_uids != NULL))
+    {
+        return 0;
     }
 
     if(sq3_prepare_stmt(sb->db, &sb->stmt_list_uids, sql) != 0)
@@ -161,27 +231,62 @@ int sq3_refresh_active_uids(MSGA * mh, int force)
         return -1;
     }
 
-    sb->active_msgs = 0;
-
     while((rc = sqlite3_step(sb->stmt_list_uids)) == SQLITE_ROW)
     {
         dword uid = (dword)sqlite3_column_int64(sb->stmt_list_uids, 0);
 
-        if(sq3_append_active_uid(sb, uid) != 0)
+        if(tmp_count >= tmp_cap)
         {
-            sqlite3_reset(sb->stmt_list_uids);
-            return -1;
+            size_t new_cap;
+            dword * grown;
+
+            if(tmp_cap == 0)
+            {
+                new_cap = 64;
+            }
+            else if(tmp_cap > ((dword)-1) / 2 ||
+                    (size_t)tmp_cap > ((size_t)-1) / (2 * sizeof(dword)))
+            {
+                pfree(tmp_uids);
+                sqlite3_reset(sb->stmt_list_uids);
+                msgapierr = MERR_NOMEM;
+                return -1;
+            }
+            else
+            {
+                new_cap = (size_t)tmp_cap * 2;
+            }
+
+            grown = (dword *)realloc(tmp_uids, sizeof(dword) * new_cap);
+
+            if(!grown)
+            {
+                pfree(tmp_uids);
+                sqlite3_reset(sb->stmt_list_uids);
+                msgapierr = MERR_NOMEM;
+                return -1;
+            }
+
+            tmp_uids = grown;
+            tmp_cap  = (dword)new_cap;
         }
+
+        tmp_uids[tmp_count++] = uid;
     }
 
     sqlite3_reset(sb->stmt_list_uids);
 
     if(rc != SQLITE_DONE)
     {
+        pfree(tmp_uids);
         msgapierr = MERR_BADF;
         return -1;
     }
 
+    pfree(sb->active_uids);
+    sb->active_uids        = tmp_uids;
+    sb->active_cap         = tmp_cap;
+    sb->active_msgs        = tmp_count;
     sb->cached_mod_counter = sb->mod_counter;
     mh->num_msg            = sb->active_msgs;
     mh->high_msg           = sb->active_msgs;
@@ -235,9 +340,10 @@ int sq3_end_write_txn(SQLITEBASE * sb, int did_txn)
 
 sword MSGAPI SqliteValidate(byte * name)
 {
+    static const unsigned char sq3_app_id_be[4] = { 0x4A, 0x53, 0x51, 0x33 };
     char * path;
     FILE * fp;
-    char hdr[16];
+    unsigned char hdr[72];
     size_t nread;
 
     if(!name || !*name)
@@ -262,16 +368,23 @@ sword MSGAPI SqliteValidate(byte * name)
 
     nread = fread(hdr, 1, sizeof(hdr), fp);
     fclose(fp);
-    return (nread == sizeof(hdr) && memcmp(hdr, "SQLite format 3\0", 16) == 0) ? TRUE : FALSE;
+    return (nread == sizeof(hdr) &&
+            memcmp(hdr, "SQLite format 3\0", 16) == 0 &&
+            memcmp(hdr + 68, sq3_app_id_be, 4) == 0) ? TRUE : FALSE;
 }
 
 int SqliteDeleteBase(char * name)
 {
     static const char * sidecars[] = {
+#ifdef __DOS__
         ".sq3-wal", ".sq3-shm", ".sq3-journal", ".wal", ".shm", ".nal"
+#else
+        ".sq3-wal", ".sq3-shm", ".sq3-journal"
+#endif
     };
     char * fn;
-    int rc = 1;
+    int rc          = 1;
+    int saved_errno = 0;
     size_t i;
 
     if(!name || !*name)
@@ -291,20 +404,45 @@ int SqliteDeleteBase(char * name)
 
     if(unlink(fn) != 0)
     {
-        rc = 0;
-    }
-
-    for(i = 0; i < sizeof(sidecars) / sizeof(sidecars[0]); i++)
-    {
-        snprintf(fn, strlen(name) + 16, "%s%s", name, sidecars[i]);
-
-        if(unlink(fn) != 0 && errno != ENOENT)
-        {
-            rc = 0;
-        }
+        saved_errno = errno;
+        rc          = 0;
     }
 
     pfree(fn);
+
+    for(i = 0; i < sizeof(sidecars) / sizeof(sidecars[0]); i++)
+    {
+        char * sfn = sq3_build_path(name, sidecars[i]);
+
+        if(!sfn)
+        {
+            if(saved_errno == 0)
+            {
+                saved_errno = ENOMEM;
+            }
+
+            rc = 0;
+            continue;
+        }
+
+        if(unlink(sfn) != 0 && errno != ENOENT)
+        {
+            if(saved_errno == 0)
+            {
+                saved_errno = errno;
+            }
+
+            rc = 0;
+        }
+
+        pfree(sfn);
+    }
+
+    if(saved_errno != 0)
+    {
+        errno = saved_errno;
+    }
+
     return rc;
 }
 

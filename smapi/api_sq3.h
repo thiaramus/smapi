@@ -110,6 +110,8 @@ struct _msgh
 };
 #endif
 
+typedef int (*sq3_lread_cb)(const JAMLREAD * lr, void * ctx);
+
 HUSKYEXT int _XPENTRY Sqlite_GetHdr(HAREA mh, dword msgnum, JAMHDR * hdr);
 HUSKYEXT int _XPENTRY Sqlite_WriteReplyLinks(HAREA mh,
                                              dword msgnum,
@@ -119,6 +121,7 @@ HUSKYEXT int _XPENTRY Sqlite_WriteReplyLinks(HAREA mh,
 HUSKYEXT char * _XPENTRY Sqlite_GetKludge(HAREA mh, dword msgnum, word what);
 HUSKYEXT int _XPENTRY Sqlite_ReadLastread(HAREA mh, dword user_crc, JAMLREAD * lread);
 HUSKYEXT int _XPENTRY Sqlite_WriteLastread(HAREA mh, const JAMLREAD * lread);
+HUSKYEXT int _XPENTRY Sqlite_EnumLastreads(HAREA mh, sq3_lread_cb cb, void * ctx);
 HUSKYEXT int _XPENTRY Sqlite_CompactArea(HAREA mh);
 HUSKYEXT int _XPENTRY Sqlite_LastreadRange(HAREA mh, dword * min_lread, dword * max_lread);
 HUSKYEXT int _XPENTRY Sqlite_SortUnread(HAREA mh, dword after_uid, unsigned int * sorted_count);

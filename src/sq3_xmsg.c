@@ -89,8 +89,25 @@ int sq3_subf_add(SQ3SUBFIELDLIST * list, word lo_id, word hi_id, const byte * da
 
     if(list->count >= list->capacity)
     {
-        new_cap = list->capacity ? (list->capacity * 2) : 16;
-        grown   = (SQ3SUBFIELD *)realloc(list->items, sizeof(SQ3SUBFIELD) * new_cap);
+        size_t grow_cap;
+
+        if(list->capacity == 0)
+        {
+            grow_cap = 16;
+        }
+        else if(list->capacity > ((dword)-1) / 2 ||
+                (size_t)list->capacity > ((size_t)-1) / (2 * sizeof(SQ3SUBFIELD)))
+        {
+            msgapierr = MERR_NOMEM;
+            return -1;
+        }
+        else
+        {
+            grow_cap = (size_t)list->capacity * 2;
+        }
+
+        new_cap = (dword)grow_cap;
+        grown   = (SQ3SUBFIELD *)realloc(list->items, sizeof(SQ3SUBFIELD) * grow_cap);
 
         if(!grown)
         {
@@ -188,7 +205,42 @@ static dword sq3_jam_attr_to_msg(const JAMHDR * hdr)
     return attr;
 }
 
-static void sq3_fmt_netaddr(NETADDR addr, byte ** dst, dword * dst_len)
+static dword sq3_bounded_strlen(const byte * s, size_t max_len)
+{
+    size_t n = 0;
+
+    if(!s)
+    {
+        return 0;
+    }
+
+    while(n < max_len && s[n] != '\0')
+    {
+        n++;
+    }
+
+    return (dword)n;
+}
+
+dword sq3_xmsg_attr_mask(int isecho)
+{
+    dword mask = JMSG_DELETED;
+    size_t i;
+
+    for(i = 0; i < sizeof(sq3_attr_table) / sizeof(sq3_attr_table[0]); i++)
+    {
+        mask |= sq3_attr_table[i].jam_bit;
+    }
+
+    if(isecho != SQ3_NOTH)
+    {
+        mask |= (JMSG_TYPEECHO | JMSG_TYPENET);
+    }
+
+    return mask;
+}
+
+static int sq3_fmt_netaddr(NETADDR addr, byte ** dst, dword * dst_len)
 {
     char buf[48];
 
@@ -197,25 +249,31 @@ static void sq3_fmt_netaddr(NETADDR addr, byte ** dst, dword * dst_len)
 
     if(addr.zone == 0 && addr.net == 0 && addr.node == 0 && addr.point == 0)
     {
-        return;
+        return 0;
     }
 
     if(addr.point)
     {
-        snprintf(buf, sizeof(buf), "%d:%d/%d.%d", addr.zone, addr.net, addr.node, addr.point);
+        sprintf(buf, "%u:%u/%u.%u",
+                (unsigned)addr.zone, (unsigned)addr.net,
+                (unsigned)addr.node, (unsigned)addr.point);
     }
     else
     {
-        snprintf(buf, sizeof(buf), "%d:%d/%d", addr.zone, addr.net, addr.node);
+        sprintf(buf, "%u:%u/%u",
+                (unsigned)addr.zone, (unsigned)addr.net, (unsigned)addr.node);
     }
 
-    sq3_dup_blob((const byte *)buf, (dword)strlen(buf), dst, dst_len);
+    return sq3_dup_blob((const byte *)buf, (dword)strlen(buf), dst, dst_len);
 }
 
-void sq3_xmsg_to_msgh(struct _msgh * msgh, XMSG * msg)
+int sq3_xmsg_to_msgh(struct _msgh * msgh, XMSG * msg)
 {
     struct tm stm;
     struct tm * ptm;
+    dword from_len;
+    dword to_len;
+    dword subj_len;
 
     memset(&msgh->hdr, 0, sizeof(msgh->hdr));
     strcpy((char *)msgh->hdr.Signature, HEADERSIGNATURE);
@@ -249,26 +307,36 @@ void sq3_xmsg_to_msgh(struct _msgh * msgh, XMSG * msg)
     msgh->hdr.TimesRead   = msg->xmtimesread;
     msgh->hdr.Cost        = msg->xmcost;
 
-    sq3_dup_blob(msg->from, (dword)strlen((char *)msg->from),
-                 &msgh->sender_name, &msgh->sender_len);
-    sq3_dup_blob(msg->to, (dword)strlen((char *)msg->to),
-                 &msgh->receiver_name, &msgh->receiver_len);
-    sq3_dup_blob(msg->subj, (dword)strlen((char *)msg->subj),
-                 &msgh->subject, &msgh->subject_len);
+    from_len = sq3_bounded_strlen(msg->from, sizeof(msg->from));
+    to_len   = sq3_bounded_strlen(msg->to, sizeof(msg->to));
+    subj_len = sq3_bounded_strlen(msg->subj, sizeof(msg->subj));
+
+    if(sq3_dup_blob(msg->from, from_len, &msgh->sender_name, &msgh->sender_len) != 0 ||
+       sq3_dup_blob(msg->to, to_len, &msgh->receiver_name, &msgh->receiver_len) != 0 ||
+       sq3_dup_blob(msg->subj, subj_len, &msgh->subject, &msgh->subject_len) != 0)
+    {
+        return -1;
+    }
+
     msgh->user_crc = Jam_Crc32(msg->to, msgh->receiver_len);
 
     if(!msgh->sq->isecho)
     {
-        sq3_fmt_netaddr(msg->orig, &msgh->orig_addr, &msgh->orig_len);
-        sq3_fmt_netaddr(msg->dest, &msgh->dest_addr, &msgh->dest_len);
+        if(sq3_fmt_netaddr(msg->orig, &msgh->orig_addr, &msgh->orig_len) != 0 ||
+           sq3_fmt_netaddr(msg->dest, &msgh->dest_addr, &msgh->dest_len) != 0)
+        {
+            return -1;
+        }
     }
-    else
+    else if(msgh->mode == MOPEN_CREATE)
     {
         pfree(msgh->orig_addr);
         pfree(msgh->dest_addr);
         msgh->orig_len = 0;
         msgh->dest_len = 0;
     }
+
+    return 0;
 }
 
 void sq3_msgh_to_xmsg(struct _msgh * msgh, XMSG * msg)
@@ -321,16 +389,24 @@ void sq3_msgh_to_xmsg(struct _msgh * msgh, XMSG * msg)
 
     c_time = (time_t)msgh->hdr.DateWritten;
     s_time = gmtime(&c_time);
-    scombo = (SCOMBO *)(&(msg->date_written));
-    scombo = TmDate_to_DosDate(s_time, scombo);
-    sc_time(scombo, (char *)(msg->__ftsc_date));
+
+    if(s_time)
+    {
+        scombo = (SCOMBO *)(&(msg->date_written));
+        scombo = TmDate_to_DosDate(s_time, scombo);
+        sc_time(scombo, (char *)(msg->__ftsc_date));
+    }
 
     if(msgh->hdr.DateProcessed)
     {
         c_time = (time_t)msgh->hdr.DateProcessed;
         s_time = gmtime(&c_time);
-        scombo = (SCOMBO *)(&(msg->date_arrived));
-        TmDate_to_DosDate(s_time, scombo);
+
+        if(s_time)
+        {
+            scombo = (SCOMBO *)(&(msg->date_arrived));
+            TmDate_to_DosDate(s_time, scombo);
+        }
     }
 
     msg->replyto     = msgh->hdr.ReplyTo;

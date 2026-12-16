@@ -126,7 +126,7 @@ static int sq3_persist_msg(SQLITEBASE * sb, struct _msgh * msgh, int is_insert, 
         " date_written = ?, date_received = ?, date_processed = ?, attribute = ?, "
         " attribute2 = ?, password_crc = ?, cost = ?, sender_name = ?, "
         " receiver_name = ?, subject = ?, orig_addr = ?, dest_addr = ?, body = ? "
-        "WHERE msg_num = ?;";
+        "WHERE msg_num = ? AND is_deleted = 0;";
     static const char * hdr_sql =
         "UPDATE messages SET "
         " user_crc = ?, revision = ?, reserved_word = ?, times_read = ?, "
@@ -134,7 +134,7 @@ static int sq3_persist_msg(SQLITEBASE * sb, struct _msgh * msgh, int is_insert, 
         " date_written = ?, date_received = ?, date_processed = ?, attribute = ?, "
         " attribute2 = ?, password_crc = ?, cost = ?, sender_name = ?, "
         " receiver_name = ?, subject = ?, orig_addr = ?, dest_addr = ? "
-        "WHERE msg_num = ?;";
+        "WHERE msg_num = ? AND is_deleted = 0;";
     sqlite3_stmt ** slot = is_insert ? &sb->stmt_ins_msg :
                           (with_body ? &sb->stmt_upd_msg : &sb->stmt_upd_hdr);
     const char * sql     = is_insert ? ins_sql : (with_body ? upd_sql : hdr_sql);
@@ -173,7 +173,32 @@ static int sq3_persist_msg(SQLITEBASE * sb, struct _msgh * msgh, int is_insert, 
         return -1;
     }
 
+    if(!is_insert && sqlite3_changes(sb->db) != 1)
+    {
+        msgapierr = MERR_NOENT;
+        return -1;
+    }
+
     return 0;
+}
+
+static int sq3_is_kludge_subf(word lo_id)
+{
+    switch(lo_id)
+    {
+        case JAMSFLD_MSGID:
+        case JAMSFLD_REPLYID:
+        case JAMSFLD_PID:
+        case JAMSFLD_TRACE:
+        case JAMSFLD_FTSKLUDGE:
+        case JAMSFLD_SEENBY2D:
+        case JAMSFLD_PATH2D:
+        case JAMSFLD_FLAGS:
+        case JAMSFLD_TZUTCINFO:
+            return 1;
+        default:
+            return 0;
+    }
 }
 
 static int sq3_prepare_write_data(struct _msgh * msgh, XMSG * msg, byte * text,
@@ -193,7 +218,11 @@ static int sq3_prepare_write_data(struct _msgh * msgh, XMSG * msg, byte * text,
 
         sq3_subf_free(&msgh->subf);
         sq3_subf_init(&msgh->subf);
-        sq3_xmsg_to_msgh(msgh, msg);
+
+        if(sq3_xmsg_to_msgh(msgh, msg) != 0)
+        {
+            return -1;
+        }
 
         if(ctxt && sq3_ctrl_to_subf(msgh, clen, ctxt) != 0)
         {
@@ -219,16 +248,37 @@ static int sq3_prepare_write_data(struct _msgh * msgh, XMSG * msg, byte * text,
     {
         JAMHDR old_hdr = msgh->hdr;
 
-        sq3_xmsg_to_msgh(msgh, msg);
-        msgh->hdr.MsgIdCRC = old_hdr.MsgIdCRC;
-        msgh->hdr.ReplyCRC = old_hdr.ReplyCRC;
-        msgh->hdr.MsgNum   = msgh->uid;
-        msgh->hdr.TxtLen   = msgh->body_len;
+        if(sq3_xmsg_to_msgh(msgh, msg) != 0)
+        {
+            msgh->hdr = old_hdr;
+            return -1;
+        }
+
+        msgh->hdr.MsgIdCRC     = old_hdr.MsgIdCRC;
+        msgh->hdr.ReplyCRC     = old_hdr.ReplyCRC;
+        msgh->hdr.MsgNum       = msgh->uid;
+        msgh->hdr.TxtLen       = msgh->body_len;
+        msgh->hdr.DateReceived = old_hdr.DateReceived;
+
+        if(((SCOMBO *)&(msg->date_arrived))->ldate == 0)
+        {
+            msgh->hdr.DateProcessed = old_hdr.DateProcessed;
+        }
+
+        msgh->hdr.PasswordCRC  = old_hdr.PasswordCRC;
+        msgh->hdr.ReservedWord = old_hdr.ReservedWord;
+        msgh->hdr.Attribute   |= (old_hdr.Attribute & ~sq3_xmsg_attr_mask(msgh->sq->isecho));
+        msgh->hdr.Attribute2   = (old_hdr.Attribute2 & ~0x00000800UL) |
+                                 (msgh->hdr.Attribute2 & 0x00000800UL);
     }
 
     if(text && textlen > 0)
     {
-        sq3_subf_free(&msgh->subf);
+        SQ3SUBFIELDLIST old_subf = msgh->subf;
+        dword old_msgid_crc      = msgh->hdr.MsgIdCRC;
+        dword old_reply_crc      = msgh->hdr.ReplyCRC;
+        dword i;
+
         sq3_subf_init(&msgh->subf);
         msgh->hdr.MsgIdCRC = 0xFFFFFFFFUL;
         msgh->hdr.ReplyCRC = 0xFFFFFFFFUL;
@@ -236,15 +286,42 @@ static int sq3_prepare_write_data(struct _msgh * msgh, XMSG * msg, byte * text,
         if(msgh->ctrl && msgh->clen > 0 &&
            sq3_ctrl_to_subf(msgh, msgh->clen, msgh->ctrl) != 0)
         {
+            sq3_subf_free(&msgh->subf);
+            msgh->subf         = old_subf;
+            msgh->hdr.MsgIdCRC = old_msgid_crc;
+            msgh->hdr.ReplyCRC = old_reply_crc;
             return -1;
         }
 
         onlytext = sq3_delim_text(msgh, text, textlen, &only_len);
         if(!onlytext)
         {
+            sq3_subf_free(&msgh->subf);
+            msgh->subf         = old_subf;
+            msgh->hdr.MsgIdCRC = old_msgid_crc;
+            msgh->hdr.ReplyCRC = old_reply_crc;
             return -1;
         }
 
+        for(i = 0; i < old_subf.count; i++)
+        {
+            SQ3SUBFIELD * sf = &old_subf.items[i];
+
+            if(!sq3_is_kludge_subf(sf->LoID))
+            {
+                if(sq3_subf_add(&msgh->subf, sf->LoID, sf->HiID, sf->Buffer, sf->DatLen) != 0)
+                {
+                    pfree(onlytext);
+                    sq3_subf_free(&msgh->subf);
+                    msgh->subf         = old_subf;
+                    msgh->hdr.MsgIdCRC = old_msgid_crc;
+                    msgh->hdr.ReplyCRC = old_reply_crc;
+                    return -1;
+                }
+            }
+        }
+
+        sq3_subf_free(&old_subf);
         pfree(msgh->body);
         msgh->body       = onlytext;
         msgh->body_len   = only_len;
@@ -380,7 +457,7 @@ sword _XPENTRY SqliteKillMsg(MSGA * mh, dword msgnum)
         return -1;
     }
 
-    if(msgnum > mh->num_msg)
+    if(msgnum > mh->num_msg || !sb->active_uids || msgnum > sb->active_msgs)
     {
         if(did_txn) sq3_rollback(sb);
         msgapierr = MERR_NOENT;

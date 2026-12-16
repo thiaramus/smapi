@@ -226,8 +226,9 @@ MSGH * _XPENTRY SqliteOpenMsg(MSGA * mh, word mode, dword msgnum)
 
     msgnum = sq3_resolve_msgnum(mh, msgnum);
 
-    if(msgnum == 0)
+    if(msgnum == 0 || !sb->active_uids || msgnum > sb->active_msgs)
     {
+        msgapierr = MERR_NOENT;
         return NULL;
     }
 

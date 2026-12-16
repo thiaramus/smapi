@@ -760,6 +760,15 @@ int _XPENTRY Sqlite_WriteLastread(HAREA mh, const JAMLREAD * lread)
     return -1;
 }
 
+int _XPENTRY Sqlite_EnumLastreads(HAREA mh, sq3_lread_cb cb, void * ctx)
+{
+    unused(mh);
+    unused(cb);
+    unused(ctx);
+    msgapierr = MERR_BADA;
+    return -1;
+}
+
 int _XPENTRY Sqlite_CompactArea(HAREA mh)
 {
     unused(mh);

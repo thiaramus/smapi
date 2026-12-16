@@ -38,6 +38,8 @@ void sq3_close_db(SQLITEBASE * sb);
 /* sq3_meta.c */
 int sq3_load_meta(SQLITEBASE * sb);
 int sq3_save_meta(SQLITEBASE * sb, int bump_mod);
+int sq3_update_hwm_only(SQLITEBASE * sb, dword hwm);
+int sq3_bump_mod_counter(SQLITEBASE * sb);
 int sq3_append_active_uid(SQLITEBASE * sb, dword uid);
 void sq3_remove_active_idx(SQLITEBASE * sb, dword idx);
 int sq3_refresh_active_uids(MSGA * mh, int force);
@@ -76,7 +78,8 @@ void sq3_subf_init(SQ3SUBFIELDLIST * list);
 void sq3_subf_free(SQ3SUBFIELDLIST * list);
 int sq3_subf_add(SQ3SUBFIELDLIST * list, word lo_id, word hi_id, const byte * data, dword len);
 int sq3_dup_blob(const byte * src, dword len, byte ** dst, dword * dst_len);
-void sq3_xmsg_to_msgh(struct _msgh * msgh, XMSG * msg);
+dword sq3_xmsg_attr_mask(int isecho);
+int sq3_xmsg_to_msgh(struct _msgh * msgh, XMSG * msg);
 void sq3_msgh_to_xmsg(struct _msgh * msgh, XMSG * msg);
 
 /* sq3_subf.c */

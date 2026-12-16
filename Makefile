@@ -31,10 +31,16 @@ USE_SQLITE ?= 1
 
 smapi_LIBS := $(huskylib_TARGET_BLD)
 ifeq ($(USE_SQLITE),1)
-    smapi_CDEFS   += -DHAS_SQLITE
-    smapi_SYSLIBS := -lsqlite3
+    smapi_SQ3_OBJS := $(addprefix $(smapi_OBJDIR), \
+        sq3_area$(_OBJ) sq3_link$(_OBJ) sq3_meta$(_OBJ) \
+        sq3_pack$(_OBJ) sq3_read$(_OBJ) sq3_schema$(_OBJ) \
+        sq3_sort$(_OBJ) sq3_subf$(_OBJ) sq3_write$(_OBJ) \
+        sq3_xmsg$(_OBJ))
+    smapi_ALL_OBJS += $(filter-out $(smapi_ALL_OBJS),$(smapi_SQ3_OBJS))
+    smapi_CDEFS    += -DHAS_SQLITE
+    smapi_SYSLIBS  := -lsqlite3
 else
-    smapi_SYSLIBS :=
+    smapi_SYSLIBS  :=
 endif
 
 .PHONY: smapi_build smapi_install smapi_install-dynlib smapi_uninstall \

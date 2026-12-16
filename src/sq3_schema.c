@@ -12,6 +12,9 @@
 #include <time.h>
 
 #include <huskylib/compiler.h>
+#ifdef __UNIX__
+#include <fcntl.h>
+#endif
 #ifdef HAS_UNISTD_H
 #include <unistd.h>
 #endif
@@ -24,6 +27,10 @@
 #include "sq3_int.h"
 
 #ifdef HAS_SQLITE
+
+#if SQLITE_VERSION_NUMBER < 3037000
+#error "MSGTYPE_SQLITE (.sq3) requires SQLite >= 3.37.0 (STRICT table support)"
+#endif
 
 static const char * sq3_conn_pragmas =
     "PRAGMA busy_timeout = 5000;"
@@ -102,6 +109,8 @@ static const char * sq3_ddl_sql =
 
 char * sq3_build_path(const char * base, const char * suffix)
 {
+    size_t blen;
+    size_t slen;
     size_t cap;
     char * buf;
 
@@ -110,8 +119,10 @@ char * sq3_build_path(const char * base, const char * suffix)
         return NULL;
     }
 
-    cap = strlen(base) + 16;
-    buf = (char *)palloc(cap);
+    blen = strlen(base);
+    slen = strlen(suffix);
+    cap  = blen + slen + 1;
+    buf  = (char *)palloc(cap);
 
     if(!buf)
     {
@@ -119,7 +130,8 @@ char * sq3_build_path(const char * base, const char * suffix)
         return NULL;
     }
 
-    snprintf(buf, cap, "%s%s", base, suffix);
+    memcpy(buf, base, blen);
+    memcpy(buf + blen, suffix, slen + 1);
     return buf;
 }
 
@@ -299,7 +311,93 @@ static int sq3_init_schema(SQLITEBASE * sb)
         sqlite3_finalize(stmt);
     }
 
-    return sq3_commit(sb);
+    if(sq3_commit(sb) != 0)
+    {
+        return -1;
+    }
+
+    if(!has_meta)
+    {
+        sq3_exec_sql(sb->db, "PRAGMA wal_checkpoint(PASSIVE);");
+    }
+
+    return 0;
+}
+
+static int sq3_read_pragma_u32(sqlite3 * db, const char * sql, dword * out)
+{
+    sqlite3_stmt * stmt = NULL;
+    int rc;
+
+    if(sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK)
+    {
+        return -1;
+    }
+
+    rc = sqlite3_step(stmt);
+    if(rc == SQLITE_ROW)
+    {
+        *out = (dword)sqlite3_column_int64(stmt, 0);
+        sqlite3_finalize(stmt);
+        return 0;
+    }
+
+    sqlite3_finalize(stmt);
+    return -1;
+}
+
+static int sq3_check_existing_db(sqlite3 * db)
+{
+    sqlite3_stmt * stmt = NULL;
+    int has_meta        = 0;
+    dword app_id        = 0;
+    dword user_ver      = 0;
+    int rc;
+
+    if(sqlite3_prepare_v2(db,
+                          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='area_meta';",
+                          -1, &stmt, NULL) != SQLITE_OK)
+    {
+        msgapierr = MERR_BADF;
+        return -1;
+    }
+
+    rc = sqlite3_step(stmt);
+    if(rc == SQLITE_ROW)
+    {
+        has_meta = 1;
+    }
+    else if(rc != SQLITE_DONE)
+    {
+        sqlite3_finalize(stmt);
+        msgapierr = MERR_BADF;
+        return -1;
+    }
+
+    sqlite3_finalize(stmt);
+
+    if(sq3_read_pragma_u32(db, "PRAGMA application_id;", &app_id) != 0 ||
+       sq3_read_pragma_u32(db, "PRAGMA user_version;", &user_ver) != 0)
+    {
+        msgapierr = MERR_BADF;
+        return -1;
+    }
+
+    if(has_meta)
+    {
+        if(app_id != SQ3_APP_ID || user_ver > SQ3_USER_VERSION)
+        {
+            msgapierr = MERR_BADF;
+            return -1;
+        }
+    }
+    else if((app_id != 0 && app_id != SQ3_APP_ID) || user_ver > SQ3_USER_VERSION)
+    {
+        msgapierr = MERR_BADF;
+        return -1;
+    }
+
+    return 0;
 }
 
 int sq3_open_db(SQLITEBASE * sb, word * mode)
@@ -308,6 +406,9 @@ int sq3_open_db(SQLITEBASE * sb, word * mode)
     struct stat st;
     int exists;
     int flags;
+#ifdef __UNIX__
+    int precreated = 0;
+#endif
 
     if(!sb || !sb->base_name || !mode)
     {
@@ -342,6 +443,19 @@ int sq3_open_db(SQLITEBASE * sb, word * mode)
     flags = SQLITE_OPEN_READWRITE |
             ((*mode == MSGAREA_CREATE || *mode == MSGAREA_CRIFNEC) ? SQLITE_OPEN_CREATE : 0);
 
+#ifdef __UNIX__
+    if(!exists && sb->mh && (flags & SQLITE_OPEN_CREATE))
+    {
+        int fd = open(path, O_CREAT | O_EXCL | O_RDWR, FILEMODE(sb->mh->isecho));
+
+        if(fd >= 0)
+        {
+            close(fd);
+            precreated = 1;
+        }
+    }
+#endif
+
     if(sqlite3_open_v2(path, &sb->db, flags, NULL) != SQLITE_OK)
     {
         if(sb->db)
@@ -350,22 +464,45 @@ int sq3_open_db(SQLITEBASE * sb, word * mode)
             sb->db = NULL;
         }
 
+#ifdef __UNIX__
+        if(precreated)
+        {
+            unlink(path);
+        }
+#endif
+
         pfree(path);
         msgapierr = exists ? MERR_BADF : MERR_NOENT;
         return -1;
     }
 
+#ifdef __UNIX__
+    if(!exists && sb->mh && !precreated && stat(path, &st) == 0)
+    {
+        chmod(path, (mode_t)((st.st_mode & 0777) & FILEMODE(sb->mh->isecho)));
+    }
+#endif
+
     pfree(path);
 
     if(!exists)
     {
-        sq3_exec_sql(sb->db, "PRAGMA page_size = 4096;");
+        sq3_exec_sql(sb->db,
+                     "PRAGMA page_size = 4096;"
+                     "PRAGMA application_id = 0x4A535133;"
+                     "PRAGMA user_version = 1;");
     }
 
     if(sq3_exec_sql(sb->db, sq3_conn_pragmas) != 0)
     {
         sq3_close_db(sb);
         msgapierr = MERR_BADF;
+        return -1;
+    }
+
+    if(exists && sq3_check_existing_db(sb->db) != 0)
+    {
+        sq3_close_db(sb);
         return -1;
     }
 

@@ -39,7 +39,14 @@ int _XPENTRY Sqlite_GetHdr(HAREA mh, dword msgnum, JAMHDR * hdr)
         return -1;
     }
 
-    sb  = Sqd(mh);
+    sb = Sqd(mh);
+
+    if(!sb->active_uids || msgnum > sb->active_msgs)
+    {
+        msgapierr = MERR_NOENT;
+        return -1;
+    }
+
     uid = sb->active_uids[msgnum - 1];
 
     if(sq3_prepare_stmt(sb->db, &sb->stmt_get_hdr, sql) != 0)
@@ -88,24 +95,32 @@ int _XPENTRY Sqlite_WriteReplyLinks(HAREA mh,
 {
     static const char * sql =
         "UPDATE messages SET reply_to = ?, reply_1st = ?, reply_next = ? "
-        "WHERE msg_num = ?;";
+        "WHERE msg_num = ? AND is_deleted = 0;";
     SQLITEBASE * sb;
     dword uid;
     int did_txn;
 
-    if(InvalidMh(mh) || msgnum == 0 || msgnum > mh->num_msg)
+    if(InvalidMh(mh) || msgnum == 0)
     {
         msgapierr = MERR_BADA;
         return -1;
     }
 
-    sb  = Sqd(mh);
-    uid = sb->active_uids[msgnum - 1];
+    sb = Sqd(mh);
 
     if(sq3_begin_write_txn(mh, &did_txn) != 0)
     {
         return -1;
     }
+
+    if(msgnum > mh->num_msg || !sb->active_uids || msgnum > sb->active_msgs)
+    {
+        if(did_txn) sq3_rollback(sb);
+        msgapierr = MERR_NOENT;
+        return -1;
+    }
+
+    uid = sb->active_uids[msgnum - 1];
 
     if(sq3_prepare_stmt(sb->db, &sb->stmt_upd_reply, sql) != 0)
     {
@@ -128,9 +143,27 @@ int _XPENTRY Sqlite_WriteReplyLinks(HAREA mh,
 
     sqlite3_reset(sb->stmt_upd_reply);
 
-    if(sq3_end_write_txn(sb, did_txn) != 0)
+    if(sqlite3_changes(sb->db) != 1)
     {
+        if(did_txn) sq3_rollback(sb);
+        msgapierr = MERR_NOENT;
         return -1;
+    }
+
+    if(did_txn)
+    {
+        if(sq3_bump_mod_counter(sb) != 0 || sq3_commit(sb) != 0)
+        {
+            sq3_rollback(sb);
+            return -1;
+        }
+
+        sb->mod_counter++;
+        sb->cached_mod_counter = sb->mod_counter;
+    }
+    else
+    {
+        sb->dirty = 1;
     }
 
     msgapierr = MERR_NONE;
@@ -160,7 +193,14 @@ char * _XPENTRY Sqlite_GetKludge(HAREA mh, dword msgnum, word what)
         return NULL;
     }
 
-    sb  = Sqd(mh);
+    sb = Sqd(mh);
+
+    if(!sb->active_uids || msgnum > sb->active_msgs)
+    {
+        msgapierr = MERR_NOENT;
+        return NULL;
+    }
+
     uid = sb->active_uids[msgnum - 1];
 
     if(sq3_prepare_stmt(sb->db, &sb->stmt_get_kludge, sql) != 0)
@@ -289,6 +329,61 @@ int _XPENTRY Sqlite_WriteLastread(HAREA mh, const JAMLREAD * lread)
         return -1;
     }
 
+    return 0;
+}
+
+int _XPENTRY Sqlite_EnumLastreads(HAREA mh, sq3_lread_cb cb, void * ctx)
+{
+    static const char * sql =
+        "SELECT user_crc, user_id, last_read_msg, high_read_msg "
+        "FROM lastreads ORDER BY user_crc ASC;";
+    SQLITEBASE * sb;
+    sqlite3_stmt * st = NULL;
+    int rc;
+
+    if(InvalidMh(mh) || !cb || (mh->type & MSGTYPE_STORAGES) != MSGTYPE_SQLITE)
+    {
+        msgapierr = MERR_BADA;
+        return -1;
+    }
+
+    sb = Sqd(mh);
+
+    if(sqlite3_prepare_v2(sb->db, sql, -1, &st, NULL) != SQLITE_OK)
+    {
+        msgapierr = MERR_BADF;
+        return -1;
+    }
+
+    msgapierr = MERR_NONE;
+
+    while((rc = sqlite3_step(st)) == SQLITE_ROW)
+    {
+        JAMLREAD lr;
+        int cb_rc;
+
+        lr.UserCRC     = (dword)sqlite3_column_int64(st, 0);
+        lr.UserID      = (dword)sqlite3_column_int64(st, 1);
+        lr.LastReadMsg = (dword)sqlite3_column_int64(st, 2);
+        lr.HighReadMsg = (dword)sqlite3_column_int64(st, 3);
+
+        cb_rc = cb(&lr, ctx);
+        if(cb_rc != 0)
+        {
+            sqlite3_finalize(st);
+            return cb_rc;
+        }
+    }
+
+    sqlite3_finalize(st);
+
+    if(rc != SQLITE_DONE)
+    {
+        msgapierr = MERR_BADF;
+        return -1;
+    }
+
+    msgapierr = MERR_NONE;
     return 0;
 }
 

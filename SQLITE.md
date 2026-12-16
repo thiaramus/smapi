@@ -6,7 +6,7 @@
 
 ## 1. Prerequisites
 
-Install SQLite3 development headers and library (`sqlite3.h` and `libsqlite3`):
+Install SQLite3 **>= 3.37.0** development headers and library (`sqlite3.h` and `libsqlite3`; SQLite 3.37.0+ is required for `STRICT` table support):
 
 - **macOS (Homebrew)**:
   ```sh
@@ -90,3 +90,16 @@ hptconv --from jam:/path/to/area --to sq3:/path/to/area_sq3 --echo
 hptconv -c /path/to/config -t sq3 --dry-run "*"
 hptconv -c /path/to/config -t sq3 --emit-config "*"
 ```
+
+---
+
+## 4. Concurrency Contract for External Readers / Writers (e.g., GoldWeb)
+
+Because `.sq3` areas use SQLite WAL mode, external readers/writers (such as GoldWeb) can safely access an area concurrently with Husky tools (`hpt`, `sqpack`, `hptutil`, `hptkill`) provided they uphold the following invariants on every write:
+
+1. **Always use `BEGIN IMMEDIATE;` transactions** (with `PRAGMA busy_timeout = 5000;` and `PRAGMA foreign_keys = ON;`) so concurrent writers serialize cleanly rather than upgrading from a read transaction and hitting `SQLITE_BUSY`.
+2. **Always increment `area_meta.mod_counter`** (`mod_counter = mod_counter + 1`) inside every write transaction that modifies `messages` or `area_meta`. Open Husky `HAREA` handles use `area_meta.mod_counter` to detect concurrent external writes and refresh their cached UID map and metadata.
+3. **Keep `area_meta` counters consistent and clamp `highwater_mark` on insert**:
+   - When inserting a new message with `msg_num = new_msg_num`, update `active_msgs = active_msgs + 1`, `max_msg_num = MAX(max_msg_num, new_msg_num)`, `mod_counter = mod_counter + 1`, and clamp `highwater_mark = MIN(highwater_mark, new_msg_num - 1)` so Husky scanners/tossers do not skip the newly posted message.
+   - When marking a message deleted (`is_deleted = 1`), decrement `active_msgs` and increment `mod_counter`.
+4. **Preserve schema header pragmas**: `PRAGMA application_id = 0x4A535133;` (`'JSQ3'`) and `PRAGMA user_version = 1;`. `smapi` validates `application_id` in `SqliteValidate()` and on open, and rejects unknown future `user_version` values.

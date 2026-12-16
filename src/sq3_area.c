@@ -114,27 +114,44 @@ sword _XPENTRY SqliteCloseArea(MSGA * mh)
         return -1;
     }
 
-    if(sb->dirty || sb->highwater_mark != mh->high_water)
+    if(mh->locked)
     {
-        sb->highwater_mark = mh->high_water;
+        if(SqliteUnlock(mh) != 0)
+        {
+            return -1;
+        }
+    }
+    else if(sb->dirty || sb->highwater_mark != mh->high_water)
+    {
+        int save_rc;
 
-        if(!sb->in_txn && sq3_begin_immediate(sb) != 0)
+        if(sq3_begin_immediate(sb) != 0)
         {
             return -1;
         }
 
-        if(sq3_save_meta(sb, 1) != 0 || sq3_commit(sb) != 0)
+        if(!sb->dirty)
+        {
+            save_rc = sq3_update_hwm_only(sb, mh->high_water);
+        }
+        else if(sq3_load_meta(sb) != 0)
+        {
+            save_rc = -1;
+        }
+        else
+        {
+            sb->highwater_mark = mh->high_water;
+            save_rc            = sq3_save_meta(sb, 1);
+        }
+
+        if(save_rc != 0 || sq3_commit(sb) != 0)
         {
             sq3_rollback(sb);
             return -1;
         }
 
-        sb->dirty = 0;
-    }
-
-    if(mh->locked)
-    {
-        SqliteUnlock(mh);
+        sb->highwater_mark = mh->high_water;
+        sb->dirty          = 0;
     }
 
     for(pp = &sq3_open_list; *pp; pp = &(*pp)->next)
@@ -297,8 +314,14 @@ dword _XPENTRY SqliteUidToMsgn(MSGA * mh, UMSGID umsgid, word type)
     }
 
     sb = Sqd(mh);
+
+    if(!sb->active_uids || sb->active_msgs == 0)
+    {
+        return 0;
+    }
+
     lo = 0;
-    hi = mh->num_msg;
+    hi = min(mh->num_msg, sb->active_msgs);
 
     while(lo < hi)
     {
@@ -345,25 +368,52 @@ sword _XPENTRY SqliteSetHighWater(MSGA * mh, dword hwm)
     UMSGID uid;
     int did_txn;
 
-    if(InvalidMh(mh) || hwm > mh->num_msg)
+    if(InvalidMh(mh))
     {
         return -1;
     }
 
-    sb  = Sqd(mh);
-    uid = (hwm == 0) ? 0 : SqliteMsgnToUid(mh, hwm);
+    sb = Sqd(mh);
 
     if(sq3_begin_write_txn(mh, &did_txn) != 0)
     {
         return -1;
     }
 
-    mh->high_water     = uid;
-    sb->highwater_mark = uid;
-
-    if(sq3_end_write_txn(sb, did_txn) != 0)
+    if(hwm > mh->num_msg)
     {
+        if(did_txn) sq3_rollback(sb);
+        msgapierr = MERR_NOENT;
         return -1;
+    }
+
+    uid = (hwm == 0) ? 0 : SqliteMsgnToUid(mh, hwm);
+
+    if(uid == (UMSGID)-1)
+    {
+        if(did_txn) sq3_rollback(sb);
+        msgapierr = MERR_NOENT;
+        return -1;
+    }
+
+    if(did_txn)
+    {
+        if(sq3_update_hwm_only(sb, uid) != 0 || sq3_commit(sb) != 0)
+        {
+            sq3_rollback(sb);
+            return -1;
+        }
+
+        mh->high_water         = uid;
+        sb->highwater_mark     = uid;
+        sb->mod_counter++;
+        sb->cached_mod_counter = sb->mod_counter;
+    }
+    else
+    {
+        mh->high_water     = uid;
+        sb->highwater_mark = uid;
+        sb->dirty          = 1;
     }
 
     msgapierr = MERR_NONE;
