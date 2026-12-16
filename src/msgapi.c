@@ -58,6 +58,15 @@ const char * _XPENTRY smapi_cvs_date(void)
     return cvs_date;
 }
 
+word _XPENTRY MsgSupportedTypes(void)
+{
+    word types = MSGTYPE_SDM | MSGTYPE_SQUISH | MSGTYPE_PASSTHROUGH | MSGTYPE_JAM;
+#ifdef HAS_SQLITE
+    types |= MSGTYPE_SQLITE;
+#endif
+    return types;
+}
+
 int _MsgCloseApi(void)
 {
     int result = 0;
