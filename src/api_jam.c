@@ -526,7 +526,7 @@ static dword _XPENTRY JamReadMsg(MSGH * msgh,
         {
             if(!(msg->orig.zone || msg->orig.net || msg->orig.node))
             {
-                parseFtnAddrS((char *)SubField->Buffer, &(msg->dest), SubField->DatLen);
+                parseFtnAddrS((char *)SubField->Buffer, &(msg->orig), SubField->DatLen);
             }
         }
 

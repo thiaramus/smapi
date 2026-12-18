@@ -380,7 +380,7 @@ void sq3_msgh_to_xmsg(struct _msgh * msgh, XMSG * msg)
         {
             if(msgh->subf.items[i].LoID == JAMSFLD_MSGID)
             {
-                parseFtnAddrS((char *)msgh->subf.items[i].Buffer, &(msg->dest),
+                parseFtnAddrS((char *)msgh->subf.items[i].Buffer, &(msg->orig),
                               msgh->subf.items[i].DatLen);
                 break;
             }
